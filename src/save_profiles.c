@@ -1373,6 +1373,15 @@ static void frame(void *user) {
     if (a) handle(a);
     if ((cursor != cursor_was || page != page_was) && mode == mode_was)
         InterlockedOr(&want_sounds, SND_CURSOR);   /* (a step or a page: button_on) */
+    if (debug_screens) {   /* (SAVE_PROFILES_DEBUG=1: where the file select is, for a test run) */
+        static LONG said_mode = -1, said_cursor = -1, said_page = -1;
+        static int said_r = -1, said_c = -1;
+        if (mode != said_mode || cursor != said_cursor || page != said_page || grid_r != said_r || grid_c != said_c) {
+            said_mode = mode, said_cursor = cursor, said_page = page, said_r = grid_r, said_c = grid_c;
+            say("state: mode %ld cursor %ld page %ld keyboard row %d column %d", (long)mode, (long)cursor, (long)page,
+                grid_r, grid_c);
+        }
+    }
 }
 
 /* --- the game's menu screens (mod interface 2) ------------------------------------------------------------------- */
