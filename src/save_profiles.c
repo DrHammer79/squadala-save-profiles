@@ -95,6 +95,7 @@ static int v2;                       /* the module serves interface 2 */
 static int debug_screens;            /* SAVE_PROFILES_DEBUG=1: the screens the mod sees, in the log */
 static volatile LONG title_pick;     /* the file select is up over the title (B on the load list) */
 static volatile LONG want_list;      /* a file was picked: open its load list at the title */
+static volatile LONG want_new;       /* an empty file was picked: start its new game at the title (its first button) */
 static volatile LONG need_reload;    /* the files moved at the title: the game reads its save list first */
 static volatile DWORD title_since;   /* when the title first took input after a pick (0: not yet; the game may load for
                                         longer than LIST_TRY_MS after a pick at the start) */
@@ -749,7 +750,12 @@ static void choose(int n) {
         release_save_thread(n == active ? "the chosen file is in the save folder" : "the switch failed, the file there stays");
     }
     title_since = 0;
-    want_list = v2 && info[active].used;   /* (an empty file: the title's New Game is the player's) */
+    want_list = v2 && info[active].used;
+    /* An empty file: its new game. The title's merged Start (co-op's one row for Continue and New Game, f74a688) has
+       no New Game of its own, and the title's first button is the game's New Game when there is no save: pressed for
+       the player as Continue is for a file with saves. (Before, the title was the player's, and their Start on that
+       first button opened the file select again: no way to begin a game in an empty file, a tester 2026-11-20.) */
+    want_new = v2 && over_title && !info[active].used;
     /* (the file select stays drawn over the title until the game's save list shows, so the title never flashes between) */
     handoff_ms = over_title && want_list ? (GetTickCount() ? GetTickCount() : 1) : 0;
     if (names[active][0]) snprintf(toast, sizeof toast, "File %d: %s", active, names[active]);
@@ -1402,6 +1408,7 @@ static void open_over_title(const char *why) {
         closed_back = 0;
         title_pick = 1;
         want_list = 0;
+        want_new = 0;
         picking_since = GetTickCount();
         state = ST_PICKING;
         say("%s: the file select is up over the title (file %d in the save folder)", why, active);
@@ -1415,6 +1422,7 @@ static void close_over_title(void) {
     if (state == ST_PICKING && title_pick) {
         title_pick = 0;
         want_list = 0;
+        want_new = 0;
         closed_back = 1;
         state = ST_DONE;
         say("B: the file select closed, the title is yours (file %d in the save folder)", active);
@@ -1524,6 +1532,28 @@ static void on_screen(void *user, const CoopModScreen *sc) {
             api->hold_input(api, 0);
             say("file %d: the save list did not open in %d s (co-op busy at the title?): the title is yours", active,
                 LIST_TRY_MS / 1000);
+        }
+        return;
+    }
+    if (want_new) {   /* (an empty file picked: its new game, from the title's first button) */
+        if (!title_since) title_since = now ? now : 1;
+        api->hold_input(api, now - title_since < HOLD_AFTER_MS ? COOP_MOD_HOLD_ALL : 0);
+        if (!sc->save_list_ready || !ready) return;   /* (the game still reads its list, or the title comes in) */
+        if (strcmp(sc->focused, CONTINUE_BUTTON) != 0) {
+            want_new = 0;
+            api->hold_input(api, 0);
+            say("file %d is empty: the title's focus is on %s, not its first button: the title is yours", active,
+                sc->focused);
+            return;
+        }
+        if (api->choose_focused(api)) {
+            want_new = 0;
+            api->hold_input(api, 0);
+            say("file %d is empty: the title's first button chosen for its new game", active);
+        } else if (now - title_since > LIST_TRY_MS) {
+            want_new = 0;
+            api->hold_input(api, 0);
+            say("file %d is empty: the title took no choice in %d s: the title is yours", active, LIST_TRY_MS / 1000);
         }
         return;
     }
