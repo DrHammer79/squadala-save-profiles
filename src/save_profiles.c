@@ -47,7 +47,7 @@
 #define FILES 30        /* 5 pages of 6 (Save Profiles 1.0 and 1.1 had 7: their perfil<N> folders stay as they are) */
 #define PER_PAGE 6
 #define PAGES (FILES / PER_PAGE)
-#define MOD_VERSION "1.2.0"
+#define MOD_VERSION "1.3.0"
 #define EXPORT_DIR "Squadala saves"   /* in the player's Documents: exported files, and where Import looks */
 #define EXPORT_NOTE "save-profiles.txt"   /* in an exported file: its name, for Import */
 #define SAVE_THREAD L"gmd::SaveDataMgr"

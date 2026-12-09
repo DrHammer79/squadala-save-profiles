@@ -40,8 +40,8 @@ Any kit whose co-op module loads code mods works (mod interface version 1 or lat
   replace the files listed in the kit's `MANIFEST.txt`. The game's `mods` folder is not in it, and a Longshot rebuild
   keeps the game's `mods` and `user` folders.
 - **It only uses what co-op keeps stable for its own features.** It relies on the co-op mod interface
-  (`coop_mod_api.h`, versions 1 and 2, which only ever grow), co-op's export for the save folder's path, and co-op's
-  controller reading. It never calls the game's code by address: version 2 names the screens and the button choice.
+  (`coop_mod_api.h`, versions 1, 2 and 5, which only ever grow), co-op's functions for the save folder's path, and
+  co-op's controller reading. It never calls the game's code by address: version 2 names the screens and the button choice.
 - **It degrades instead of breaking.** If a future build drops one of those, the mod logs it and steps aside; the
   game plays its save folder as it always did.
 
@@ -164,6 +164,10 @@ With mod interface version 2:
 3. While that list or its question is up, the title stays the game's. When the list closes with no save loaded and the
    title takes input again, B took you back: the file select comes up again.
 4. The file select's sounds are the game's own (`play_sound`), started on the title it is drawn over.
+5. On Longshot 4 the game hands co-op its functions instead of exporting them from its exe. The mod asks co-op for
+   them by name (mod interface 5, `game_function`) and falls back to the exe's exports on older builds. Longshot 4
+   sets up the save folder late, so the mod finds it at the title, not at start. It also has the game copy its save
+   work folder again (`hos_coop_fs_save_remount`) before the save list is read, so the list shows the picked file.
 
 With version 1 (as in Save Profiles 1.0):
 
