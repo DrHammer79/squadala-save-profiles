@@ -51,9 +51,13 @@ function FileSelect(props: { done: () => void }) {
     choose(file);
   }
   function choose(file: number) {
-    global.set("next", file);
-    // saves.profile() is refused in a UI handler (ContextError): ask for it, and the update below makes the call
-    asked = { file, applied: (already) => { if (already === null) setView({ at: "failed", file }); else if (already) props.done(); else setView({ at: "restart", file }); } };
+    // saves.profile() is refused in a UI handler (ContextError): ask for it, and the update below makes the call.
+    // The pick is kept for the cursor and the "(next start)" tag only once the game took it.
+    asked = { file, applied: (already) => {
+      if (already === null) { setView({ at: "failed", file }); return; }
+      global.set("next", file);
+      if (already) props.done(); else setView({ at: "restart", file });
+    } };
   }
   function nameThen(file: number, name: string) {
     const next = { ...infos, [file]: { ...infoOf(infos, file), name: cleanName(name) } };
@@ -114,7 +118,7 @@ function FileSelect(props: { done: () => void }) {
           </Column>
         ))}
       </Tabs>
-      <Note small>A / Enter picks. L and R turn the page. B goes back.</Note>
+      <Note small>{here === null ? "No file is playing yet: saves now go to no file. Pick one, then start the game again. " : ""}A / Enter picks. L and R turn the page. B goes back.</Note>
     </Column>
   );
 }
@@ -142,7 +146,7 @@ saveWriting.on(() => {
   if (n === null) return;
   const infos = readFiles();
   const p = player.state();
-  infos[n] = { ...infoOf(infos, n), used: true, ...(p ? { hearts: Math.floor(p.life / 4) } : {}), map: state().map ?? undefined };
+  infos[n] = { ...infoOf(infos, n), used: true, ...(typeof p?.maxLife === "number" ? { hearts: Math.floor(p.maxLife / 4) } : {}), map: state().map ?? undefined };
   writeFiles(infos);
 });
 

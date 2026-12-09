@@ -32,9 +32,12 @@ export default {
     // The builder that ran this (4.0.0) refuses saves.profile() in the fake game (ContextError); a newer one answers
     // and the next start's folder is perfil2. Either way the file select tells the player which happened.
     const t = texts(game);
+    const taken = t.includes("File 2 is chosen");
     if (game.saveProfileNext !== undefined) assert.equal(game.saveProfileNext, "perfil2");
-    assert.ok(t.includes("File 2 is chosen") || t.includes("File 2 could not be set"), t);
-    assert.deepEqual(game.storedData("global"), { files: { 2: { name: "LINK", used: false } }, next: 2 });
+    assert.ok(taken || t.includes("File 2 could not be set"), t);
+    // "next" is kept only when the game took the pick, so a refused one is never shown as the next start's.
+    const files = { 2: { name: "LINK", used: false } };
+    assert.deepEqual(game.storedData("global"), taken ? { files, next: 2 } : { files });
   },
 
   "B closes it and the title shows": async (game, assert) => {

@@ -19,8 +19,13 @@ Install: copy this folder into the game's mods folder (`Longshot.exe mod run` to
 
 ## Not the same as the co-op module's version
 
-- The save folders are Longshot's: `save/.profiles/<mods>@perfilN/`, not `perfilN` beside the saves. A file from the old
-  layout is moved by hand: put the contents of the old `perfilN` into that folder (close the game first).
+- The save folders are Longshot's: `save/.profiles/local~save-profiles@perfilN/save/<user id>/` in the saves folder
+  (another mod with its own saves adds its id to the folder name), not `perfilN` beside the saves. Longshot makes the
+  folder at the first start in that file. A file from the old layout is moved by hand: close the game, then put the
+  contents of the old `perfilN` (`account.sav`, `option.sav`, `slot_00` ...) into that `save/<user id>/`. The old File 1
+  is the top of the old save folder.
+- Until a file is picked and the game started again, the game plays in the mod's base save folder, which is no file:
+  the file select says so. Pick a file before you save.
 - A pick applies at the next start, not at once.
 - Copy, Erase, Export and Import are not here: a mod has no way to copy or delete a save folder yet.
 - The file select opens at the title, not on the title's Continue (no event for it).
