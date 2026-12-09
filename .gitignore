@@ -1,2 +1,3 @@
 mod/save_profiles.dll
 dist/
+tests/*.exe

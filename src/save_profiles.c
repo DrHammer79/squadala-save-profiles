@@ -47,7 +47,7 @@
 #define FILES 30        /* 5 pages of 6 (Save Profiles 1.0 and 1.1 had 7: their perfil<N> folders stay as they are) */
 #define PER_PAGE 6
 #define PAGES (FILES / PER_PAGE)
-#define MOD_VERSION "1.3.0"
+#define MOD_VERSION "1.3.1"
 #define EXPORT_DIR "Squadala saves"   /* in the player's Documents: exported files, and where Import looks */
 #define EXPORT_NOTE "save-profiles.txt"   /* in an exported file: its name, for Import */
 #define SAVE_THREAD L"gmd::SaveDataMgr"
@@ -1397,6 +1397,19 @@ static void frame(void *user) {
 
 /* --- the game's menu screens (mod interface 2) ------------------------------------------------------------------- */
 
+/* The co-op module draws the mod's overlay: counted in overlay(). Longshot 4.1 has no overlay draw for mods (no
+   hos_coop_draw), and a file select nobody sees would hold the title's input with nothing on screen: until a first draw
+   comes, the title's Continue stays the game's own (its save list), said once. */
+static volatile LONG overlay_draws;
+static int drawn(void) {
+    static LONG said;
+    if (overlay_draws > 0) return 1;
+    if (!InterlockedExchange(&said, 1))
+        say("no overlay draw from the co-op module (this Longshot draws none for mods yet): the title's Continue opens "
+            "the game's own save list, file %d in the save folder", active);
+    return 0;
+}
+
 /* The file select comes up over the title (its Continue, or B on the save list) */
 static void open_over_title(const char *why) {
     EnterCriticalSection(&pick_lock);
@@ -1477,7 +1490,7 @@ static void on_screen(void *user, const CoopModScreen *sc) {
            taking input, no question over it: the list goes out as the game has it, and the file select comes in over
            it at once, as the game's own screens cross, instead of after the title is back */
         if ((list_pressed & PAD_B) && now - title_ms < 300 && sc->focused[0] && ready &&
-            (!question_ms || now - question_ms > 300)) {
+            (!question_ms || now - question_ms > 300) && drawn()) {
             back_in = 1;
             open_over_title("B on the save list");
             if (state != ST_PICKING) back_in = 0;
@@ -1509,7 +1522,7 @@ static void on_screen(void *user, const CoopModScreen *sc) {
     }
     list_asked = 0;
     if (!sc->focused[0]) return;   /* (the title behind another screen, or not taking input yet) */
-    if (back_from_list(now)) {
+    if (back_from_list(now) && drawn()) {
         list_ms = 0;
         open_over_title("B on the save list");
         api->hold_input(api, COOP_MOD_HOLD_ALL);
@@ -1575,7 +1588,7 @@ static void on_screen(void *user, const CoopModScreen *sc) {
        the title stays the player's (New Game, Options, co-op's rows). */
     /* (not while the title's menu still comes in: its opening scene has Continue focused, and the first A brings the
        menu in, as the game has it) */
-    if (!strcmp(sc->focused, CONTINUE_BUTTON) && ready) {
+    if (!strcmp(sc->focused, CONTINUE_BUTTON) && ready && drawn()) {
         api->hold_input(api, PAD_A | PAD_PLUS);
         if (pressed & (PAD_A | PAD_PLUS)) {
             InterlockedOr(&want_sounds, SND_CONTINUE);   /* (Continue's own decide: the game starts none, A was ours) */
@@ -2115,6 +2128,7 @@ static float fade_width(void *u, float px, const char *utf8) {
 
 static void overlay(void *user, const CoopModDraw *d) {
     (void)user;
+    if (overlay_draws < 1000) InterlockedIncrement(&overlay_draws);
     static int was_picking, from_left;
     static DWORD shown_since, hidden_since;
     const DWORD now = GetTickCount();
