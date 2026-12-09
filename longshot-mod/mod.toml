@@ -1,0 +1,21 @@
+#:schema https://longshot.magicbean.dev/schemas/mod.schema.json
+id = "local/save-profiles"
+name = "Save Profiles"
+version = "2.0.0"
+license = "GPL-3.0-or-later"
+api = "0.1"
+runtime = "js"
+entry = "src/main.tsx"
+saves = "separate"
+permissions = ["state.read", "storage", "ui.window", "ui.pausemenu", "input.read"]
+requires = ["game.update", "storage", "storage.saves.profile", "storage.saves.current"]
+
+[game]
+builds = ["*"]
+
+[[settings]]
+id = "open_files"
+type = "keybind"
+label = "Open the file select"
+default = "F6"
+help = "Brings the file select back over the title or in play. B closes it."
