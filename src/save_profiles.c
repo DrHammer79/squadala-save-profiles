@@ -58,10 +58,14 @@
 
 typedef int (*RootFn)(char *out, size_t cap);
 typedef int (*PadReadFn)(int n, uint64_t *buttons, int32_t stick[4]);
+typedef int (*RemountFn)(const char *root);
 typedef HRESULT(WINAPI *GetThreadDescriptionFn)(HANDLE, PWSTR *);
 
 static const CoopModApi *api;
 static PadReadFn pad_read;
+static RootFn save_root_fn;         /* the game's hos_coop_fs_save_root */
+static RemountFn save_remount;      /* Longshot v4's hos_coop_fs_save_remount: its saves are staged in a work copy */
+static volatile LONG bound;         /* canon is known (v4 mounts its save after the mods start: found at the title) */
 static int pad_choice;              /* LICHII_COOP_PAD: this game's pad (0: every pad) */
 static char canon[MAX_PATH];        /* the game's save folder */
 static char folder_key[17];         /* its real path's hash: the names of the mutexes */
@@ -96,6 +100,7 @@ static int debug_screens;            /* SAVE_PROFILES_DEBUG=1: the screens the m
 static volatile LONG title_pick;     /* the file select is up over the title (B on the load list) */
 static volatile LONG want_list;      /* a file was picked: open its load list at the title */
 static volatile LONG want_new;       /* an empty file was picked: start its new game at the title (its first button) */
+static int restaged;                 /* this reload's remount is done (v4) */
 static volatile LONG need_reload;    /* the files moved at the title: the game reads its save list first */
 static volatile DWORD title_since;   /* when the title first took input after a pick (0: not yet; the game may load for
                                         longer than LIST_TRY_MS after a pick at the start) */
@@ -1438,8 +1443,11 @@ static int back_from_list(DWORD now) {
 }
 
 /* Every menu screen's update, on the game's thread (the calls below work only in here) */
+static int bind_folder(void);
+
 static void on_screen(void *user, const CoopModScreen *sc) {
     (void)user;
+    if (!bound && !bind_folder()) return;   /* (the game has not mounted its save yet) */
     const DWORD now = GetTickCount();
     /* (the focused button takes a choice now: interface 3's field, 1 from a runtime without it) */
     const int ready = api->version >= 3 && sc->size >= offsetof(CoopModScreen, focused_ready) + sizeof sc->focused_ready ? sc->focused_ready : 1;
@@ -1509,7 +1517,13 @@ static void on_screen(void *user, const CoopModScreen *sc) {
     }
     if (need_reload) {
         api->hold_input(api, COOP_MOD_HOLD_ALL);
-        if (api->reload_save_list(api)) need_reload = 0;
+        /* (Longshot v4 plays its saves from a work copy of the save folder, made when the save is mounted: the files
+           moved in the folder reach it only when the game copies it again, before it reads its list) */
+        if (save_remount && !restaged) {
+            restaged = 1;
+            if (!save_remount(canon)) say("the game did not copy the save folder again (see its log): its list may show the file before");
+        }
+        if (api->reload_save_list(api)) need_reload = 0, restaged = 0;
         return;
     }
     if (want_list) {
@@ -2147,29 +2161,59 @@ static void overlay(void *user, const CoopModDraw *d) {
 
 /* --- start ---------------------------------------------------------------------------------------------------- */
 
+/* One of the game's co-op functions: the exe's export (Longshot v3), else co-op's lookup (mod interface 5: Longshot v4
+   hands them to co-op instead of exporting them) */
+static void *game_function(const char *name) {
+    void *f = (void *)GetProcAddress(GetModuleHandleW(NULL), name);
+    if (!f && api->version >= 5 && api->size >= offsetof(CoopModApi, game_function) + sizeof(void *) && api->game_function)
+        f = api->game_function(api, name);
+    return f;
+}
+
+/* The save folder (canon), its lock's key, a switch cut off finished, the files' plates: once the game says where its
+   save folder is (v3: at the start; v4: once it mounted the save, by the title). 1 when known. */
+static int bind_folder(void) {
+    if (bound) return 1;
+    char root[MAX_PATH];
+    if (!save_root_fn || !save_root_fn(root, sizeof root) || !root[0]) return 0;
+    snprintf(canon, sizeof canon, "%s", root);
+    size_t len = strlen(canon);
+    while (len && (canon[len - 1] == '\\' || canon[len - 1] == '/')) canon[--len] = 0;
+    if (len > 5 && !_stricmp(canon + len - 5, "-coop")) canon[len -= 5] = 0;   /* (a guest's folder: never ours) */
+    make_folder_key();
+    HANDLE m = folder_lock();
+    recover();
+    active = read_state().active;
+    folder_unlock(m);
+    load_all_info();
+    if (v2) mark_live();   /* (version 1: once the save thread goes on, as before) */
+    InterlockedExchange(&bound, 1);
+    say("save profiles " MOD_VERSION ": file %d of %d in %s%s", active, FILES, canon,
+        v2 ? "; the title's Continue opens the file select" : "");
+    return 1;
+}
+
 static int setting_on(const char *k) {
     char v[16] = "";
     return api->setting(api, k, v, sizeof v) > 0 && v[0] == '1';
 }
 
 COOP_MOD_EXPORT int coop_mod_start(const CoopModApi *a) {
-    if (!a || a->version < 1 || a->size < sizeof(CoopModApi)) return 0;
+    if (!a || a->version < 1 || a->size < offsetof(CoopModApi, on_screen)) return 0;
     api = a;
     InitializeCriticalSection(&pick_lock);
     InitializeCriticalSection(&input_lock);
     InitializeCriticalSection(&hit_lock);
-    HMODULE exe = GetModuleHandleW(NULL);
-    RootFn root = (RootFn)(void *)GetProcAddress(exe, "hos_coop_fs_save_root");
-    pad_read = (PadReadFn)(void *)GetProcAddress(exe, "hos_coop_pad_read");
-    if (!root || !root(canon, sizeof canon)) {
-        say("save profiles " MOD_VERSION ": this game did not say where its save folder is (co-op patch 0008): off, "
-            "the game plays its save folder as it is");
+    save_root_fn = (RootFn)game_function("hos_coop_fs_save_root");
+    pad_read = (PadReadFn)game_function("hos_coop_pad_read");
+    if (!save_root_fn) {
+        say("save profiles " MOD_VERSION ": this game has no hos_coop_fs_save_root (co-op patch 0008, or mod interface 5 "
+            "on Longshot v4): off, the game plays its save folder as it is");
         return 0;
     }
-    size_t len = strlen(canon);
-    while (len && (canon[len - 1] == '\\' || canon[len - 1] == '/')) canon[--len] = 0;
-    if (len > 5 && !_stricmp(canon + len - 5, "-coop")) canon[len -= 5] = 0;   /* (never at the start; to be sure) */
-    make_folder_key();
+    /* (Longshot v4: the game hands co-op its functions instead of exporting them, and stages its saves) */
+    if (!GetProcAddress(GetModuleHandleW(NULL), "hos_coop_fs_save_root"))
+        save_remount = (RemountFn)game_function("hos_coop_fs_save_remount");
 
     char env[32];
     if (GetEnvironmentVariableA("LICHII_COOP_PAD", env, sizeof env) && env[0]) pad_choice = atoi(env);
@@ -2213,12 +2257,6 @@ COOP_MOD_EXPORT int coop_mod_start(const CoopModApi *a) {
         if (test_pick < 1 || test_pick > FILES) test_pick = 0;
     }
 
-    HANDLE m = folder_lock();
-    recover();
-    active = read_state().active;
-    folder_unlock(m);
-    load_all_info();
-
     api->on_frame(api, frame, 0);
     api->on_overlay(api, overlay, 0);
     api->on_key(api, key, 0);
@@ -2228,10 +2266,15 @@ COOP_MOD_EXPORT int coop_mod_start(const CoopModApi *a) {
         say("this co-op's mod interface is version %u: the file select shows at the start (version 2 opens it from the "
             "title's Continue)", a->version);
     if (v2) {   /* (the title's Continue opens it: nothing to pause at the start) */
-        mark_live();
-        say("save profiles " MOD_VERSION ": file %d of %d in %s; the title's Continue opens the file select", active,
-            FILES, canon);
+        if (!bind_folder())
+            say("save profiles " MOD_VERSION ": the game's save is not mounted yet: the file select is ready once the "
+                "title shows");
         return 1;
+    }
+    if (!bind_folder()) {
+        say("save profiles " MOD_VERSION ": this game did not say where its save folder is: off, the game plays its save "
+            "folder as it is");
+        return 0;
     }
 
     const char *why = NULL;
